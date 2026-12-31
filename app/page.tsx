@@ -3,9 +3,22 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import MapPanel, { SupportPoint } from "./components/MapPanel";
-import CivicInfoHub from "./components/CivicInfoHub";
 
-type Filter = "all" | "urgent" | "unassigned" | "x";
+type Filter = "all" | "water" | "food" | "shelter" | "toilet";
+
+const quickNeeds: Array<{ value: Filter; icon: string; label: string; hint: string }> = [
+  { value: "water", icon: "🚰", label: "水", hint: "給水・飲料水" },
+  { value: "food", icon: "🍙", label: "食料", hint: "配布・炊き出し" },
+  { value: "shelter", icon: "🏫", label: "避難所", hint: "開設・空き状況" },
+  { value: "toilet", icon: "🚻", label: "トイレ", hint: "利用できる場所" },
+];
+
+const filterWords: Record<Exclude<Filter, "all">, string[]> = {
+  water: ["水", "給水", "飲料"],
+  food: ["食", "炊き出し", "弁当", "物資"],
+  shelter: ["避難", "公民館", "学校"],
+  toilet: ["トイレ", "便所", "衛生"],
+};
 
 const initialPoints: SupportPoint[] = [
   {
@@ -68,14 +81,15 @@ export default function Home() {
   const visiblePoints = useMemo(
     () =>
       points.filter((point) => {
-        if (filter === "urgent") return point.priority === "緊急";
-        if (filter === "unassigned") return point.status === "未割当";
-        if (filter === "x") return point.kind === "x";
+        if (filter !== "all") {
+          const searchable = `${point.title} ${point.need} ${point.detail}`;
+          return filterWords[filter].some((word) => searchable.includes(word));
+        }
         return true;
       }),
     [filter, points],
   );
-  const selected = points.find((point) => point.id === selectedId) ?? points[0];
+  const selected = visiblePoints.find((point) => point.id === selectedId) ?? visiblePoints[0] ?? points[0];
 
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,54 +157,61 @@ export default function Home() {
           </div>
         </div>
         <div className="header-actions">
-          <span className="status-chip"><i /> 災害対応中</span>
-          <Link className="role-button login-link" href="/login">
-            <span className="avatar">G</span>
-            <span><small>安全な個人認証</small>Googleログイン</span>
-          </Link>
-          <Link href="/mypage" className="mypage-link">マイページ</Link>
+          <Link href="/mypage" className="mypage-link">受付状況</Link>
+          <Link className="simple-login" href="/login">ログイン</Link>
         </div>
       </header>
 
-      <CivicInfoHub />
-
-      <section className="command-bar" aria-label="現在の災害状況">
-        <div className="command-title">
-          <span className="live-dot" />
-          <div><small>熊本県内 災害対応</small><strong>令和8年熊本地震</strong></div>
+      <section className="public-start" aria-labelledby="quick-heading">
+        <div className="emergency-shortcut">
+          <span>命の危険</span>
+          <a href="tel:119">救急・消防 119</a>
+          <a href="tel:110">警察 110</a>
         </div>
-        <div className="metrics">
-          <div><span>登録要請</span><strong>{points.filter((point) => point.kind === "request").length}</strong><small>公開範囲</small></div>
-          <div><span>公式情報</span><strong>{points.filter((point) => point.kind === "official").length}</strong><small>掲載中</small></div>
-          <div><span>未確認情報</span><strong>{points.filter((point) => point.kind === "x").length}</strong><small>要確認</small></div>
-          <div className="updated"><span>対象災害</span><strong>最大震度7</strong><small>気象庁発表</small></div>
+        <div className="quick-heading">
+          <div>
+            <span className="live-label"><i /> 令和8年熊本地震</span>
+            <h2 id="quick-heading">何を探していますか？</h2>
+          </div>
+          <button className="primary quick-request" onClick={() => setShowRequest(true)}>支援を頼む</button>
         </div>
-        <button className="primary request-button" onClick={() => setShowRequest(true)}>＋ 支援を要請する</button>
+        <div className="quick-needs" role="group" aria-label="必要な情報を選ぶ">
+          {quickNeeds.map((need) => (
+            <button
+              key={need.value}
+              className={filter === need.value ? "active" : ""}
+              onClick={() => {
+                setFilter((current) => current === need.value ? "all" : need.value);
+                document.getElementById("support-map")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              aria-pressed={filter === need.value}
+            >
+              <span aria-hidden="true">{need.icon}</span>
+              <strong>{need.label}</strong>
+              <small>{need.hint}</small>
+            </button>
+          ))}
+        </div>
+        <div className="official-shortcuts">
+          <a href="https://portal.bousai.pref.kumamoto.jp/?l=53-0" target="_blank" rel="noreferrer">熊本県の公式情報</a>
+          <button onClick={() => setFilter("all")}>すべての情報</button>
+        </div>
       </section>
 
       <section className="workspace" id="support-map">
         <aside className="sidebar">
           <div className="section-heading">
-            <div><p className="eyebrow">OPERATION FEED</p><h2>対応状況</h2></div>
+            <div><p className="eyebrow">最新情報</p><h2>{filter === "all" ? "地図の情報" : `${quickNeeds.find((item) => item.value === filter)?.label}の情報`}</h2></div>
             <button aria-label="一覧を更新" onClick={() => void loadPoints()}>↻</button>
           </div>
-          <div className="filters" role="group" aria-label="要請の絞り込み">
-            {[
-              ["all", "すべて", points.length],
-              ["urgent", "緊急", points.filter((point) => point.priority === "緊急").length],
-              ["unassigned", "未割当", points.filter((point) => point.status === "未割当").length],
-              ["x", "X 未確認", points.filter((point) => point.kind === "x").length],
-            ].map(([value, label, count]) => (
-              <button
-                key={value}
-                className={filter === value ? "active" : ""}
-                onClick={() => setFilter(value as Filter)}
-              >
-                {label}<span>{count}</span>
-              </button>
-            ))}
-          </div>
           <div className="feed">
+            {visiblePoints.length === 0 && (
+              <div className="no-public-info">
+                <strong>現在、登録情報はありません</strong>
+                <span>新しい情報が確認され次第、ここに表示します。</span>
+                <button onClick={() => setFilter("all")}>すべての情報を見る</button>
+              </div>
+            )}
             {visiblePoints.map((point) => (
               <button
                 className={`feed-card ${selected.id === point.id ? "selected" : ""} ${point.kind === "x" ? "x-card" : ""}`}
@@ -221,7 +242,7 @@ export default function Home() {
             <span><i className="legend-dot normal" />対応中</span>
             <span><i className="legend-dot unverified" />X 未確認</span>
           </div>
-          <button className="mobile-request primary" onClick={() => setShowRequest(true)}>＋ 支援を要請</button>
+          <button className="mobile-request primary" onClick={() => setShowRequest(true)}>支援を頼む</button>
         </div>
 
         <aside className="detail-panel">

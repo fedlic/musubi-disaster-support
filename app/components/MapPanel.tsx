@@ -2,6 +2,7 @@
 
 import {
   AttributionControl,
+  GeolocateControl,
   Map as MapLibreMap,
   Marker,
   NavigationControl,
@@ -57,6 +58,10 @@ export default function MapPanel({ points, selectedId, onSelect }: Props) {
       },
     });
     mapRef.current.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    mapRef.current.addControl(new GeolocateControl({
+      positionOptions: { enableHighAccuracy: true },
+      trackUserLocation: true,
+    }), "top-right");
     mapRef.current.addControl(new AttributionControl({ compact: true }), "bottom-left");
     return () => {
       mapRef.current?.remove();
